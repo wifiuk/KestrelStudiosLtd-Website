@@ -221,13 +221,13 @@ const serviceStructuredData = [
       <div class="flex-1">
         <SectionHeader
           label="Who It's For"
-          title="BUILT FOR YOUR SECTOR"
+          title={isGuide ? 'WHERE VISITORS NEED A HAND' : 'BUILT FOR YOUR SECTOR'}
         />
         <ul class="mt-8 space-y-0">
           {service.audience.map(item => (
             <li class="py-4 border-b border-border-subtle flex items-start gap-3.5 text-silver">
               <span class="w-2 h-2 bg-orange rounded-sm rotate-45 mt-1.5 shrink-0"></span>
-              <span><strong class="text-cream font-medium">{item.name}</strong> — {item.detail}</span>
+              <span><strong class="block text-cream font-medium">{item.name}</strong>{item.detail}</span>
             </li>
           ))}
         </ul>
