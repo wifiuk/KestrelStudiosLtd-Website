@@ -3,7 +3,7 @@
  * no real requests or credentials ever leave this test. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, readdir } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import worker from '../cloudflare/quote-form-worker/src/index.js';
@@ -156,9 +156,65 @@ try {
   assert.equal(contactRequests[2].submissionType, 'quote');
   assert.equal(contactRequests[2].turnstileToken, originalQuoteToken);
 
+  // Exercise all generated public content routes, not just the form page.
+  // With the full checkout, also verify image/font/link assets load from the
+  // static distribution. External analytics/CAPTCHA still use isolated stubs.
+  const expectedPages = [
+    '/', '/about/', '/quote/',
+    '/services/property-photography-video/',
+    '/services/roof-exterior-storm-damage-inspections/',
+    '/services/construction-progress-updates/',
+    '/services/business-social-media-content/',
+    '/services/land-plot-site-mapping/',
+    '/services/agriculture-rural-property-visuals/',
+    '/services/tourism-destination-visuals/',
+    '/services/3d-site-models-measurements/',
+    '/services/stockpile-volume-estimates/',
+  ];
+  const sitePage = await context.newPage();
+  const siteErrors = [];
+  sitePage.on('pageerror', error => siteErrors.push(error.message));
+  const publishedServices = (await readdir(resolve(dist, 'services'), { withFileTypes: true }))
+    .filter(entry => entry.isDirectory()).map(entry => '/services/' + entry.name + '/').sort();
+  assert.deepEqual(publishedServices, expectedPages.filter(path => path.startsWith('/services/')).sort());
+  for (const path of expectedPages) {
+    const response = await sitePage.goto(origin + path);
+    assert.equal(response.status(), 200, path);
+    assert.ok((await sitePage.title()).length > 0, path);
+    assert.ok(await sitePage.locator('nav').isVisible(), path);
+    assert.ok((await sitePage.locator('body').innerText()).length > 200, path);
+    assert.ok(await sitePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Desktop overflow: ' + path);
+    if (process.env.VERIFY_PUBLIC_ASSETS === '1') {
+      // Also load lazy images and fetch local CSS, links and SEO assets directly.
+      const internalAssets = await sitePage.evaluate(async () => {
+        for (const image of document.images) image.loading = 'eager';
+        await Promise.all([...document.images].map(image => image.decode()));
+        await document.fonts.ready;
+        const urls = [...document.querySelectorAll('a[href], img[src], script[src], link[href], source[src]')]
+          .map(element => element.getAttribute('href') || element.getAttribute('src'))
+          .filter(value => value && value.startsWith('/') && !value.startsWith('//'));
+        const fontPaths = [...document.querySelectorAll('style')]
+          .flatMap(element => [...element.textContent.matchAll(/url\(["']?(\/fonts\/[^)"']+)["']?\)/g)].map(match => match[1]));
+        return [...new Set([...urls, ...fontPaths])];
+      });
+      for (const asset of internalAssets) {
+        const route = await context.request.get(new URL(asset, origin).href);
+        assert.equal(route.status(), 200, path + ': ' + asset);
+        await route.dispose();
+      }
+    }
+  }
+  assert.deepEqual(siteErrors, [], 'No site runtime errors');
+  console.log('All 12 public routes rendered; local assets: ' + (process.env.VERIFY_PUBLIC_ASSETS === '1' ? 'verified' : 'not checked (partial local checkout)'));
+
   const mobile = await context.newPage({ viewport: { width: 360, height: 800 } });
   await mobile.setViewportSize({ width: 360, height: 800 });
-  await mobile.goto(`${origin}/quote/`);
+  await mobile.goto(origin + '/');
+  await mobile.locator('#mobile-menu-btn').click();
+  assert.ok(await mobile.locator('#mobile-menu').isVisible(), 'Mobile navigation opens');
+  await mobile.locator('#mobile-menu a[href="/quote"]').filter({ hasText: 'Contact' }).click();
+  await mobile.waitForURL(origin + '/quote');
+  assert.equal(await mobile.locator('#mobile-menu').isVisible(), false, 'Mobile navigation closes on selection');
   await mobile.locator('[data-fixture-widget="feedback_form"]').waitFor();
   const mobileQuote = await mobile.locator('#quote-form').boundingBox();
   const mobileFeedback = await mobile.locator('#feedback').boundingBox();

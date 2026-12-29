@@ -14,9 +14,11 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: '22.12.0'
+          node-version: '22.24.0'
           cache: npm
       - run: npm ci
+      - run: npm audit --audit-level=low
+      - run: node --test scripts/check-svg-optimizer.mjs
       - run: npm run check:contact
       - run: npm run test:contact
       - name: Build isolated test website
@@ -35,7 +37,9 @@ jobs:
         run: '"$RUNNER_TEMP/kestrel-contact-tools/node_modules/.bin/wrangler" deploy --dry-run --outdir "$RUNNER_TEMP/kestrel-worker-check" --config cloudflare/quote-form-worker/wrangler.toml'
       - name: Install Chromium
         run: '"$RUNNER_TEMP/kestrel-contact-tools/node_modules/.bin/playwright" install --with-deps chromium'
-      - name: Test both contact forms in browser
+      - name: Test site and contact forms in browser
+        env:
+          VERIFY_PUBLIC_ASSETS: '1'
         run: |
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/kestrel-contact-tools/node_modules/playwright/index.mjs"
           node scripts/check-contact-browser.mjs
