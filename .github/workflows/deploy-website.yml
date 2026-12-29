@@ -24,11 +24,16 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v6
         with:
-          node-version: '22.12.0'
+          node-version: '22.24.0'
           cache: npm
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Check dependencies and SVG optimizer
+        run: |
+          npm audit --audit-level=low
+          node --test scripts/check-svg-optimizer.mjs
 
       - name: Validate contact worker
         run: |

@@ -162,3 +162,29 @@ and [Turnstile server-side validation](https://developers.cloudflare.com/turnsti
 - Dependencies and the lockfile are unchanged by this feature. Existing
   dependency audit findings require separate review; the website is deployed as
   static files and the contact Worker runs independently of the Astro build.
+
+### Build dependency security
+
+Astro 7 requires Node 22.23.4 or later; website CI and deployment use
+Node 22.24.0. The website is still generated as static HTML/CSS/JS; the
+independent contact Worker and its secret configuration are unchanged.
+
+The December 2026 dependency refresh addresses the Astro AVIF-image
+processing and Vite development-server RCE advisories
+([Astro](https://github.com/advisories/GHSA-26w7-cxv4-gfx2),
+[Vite](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)).
+Astro 7.5.4 resolves Vite 8.4.6; the lock also pins current patched
+transitive versions. SVGO 4.1.0 still declares older CSS selector package
+ranges, so explicit overrides use css-select 7.0.0, css-what 8.1.0 and
+domutils 4.1.2. The esbuild optional Vite peer uses 0.28.2.
+These are temporary compatibility overrides, not audit exceptions; remove
+them when upstream dependencies declare supported patched versions and rerun
+the SVG optimizer regression test and complete audit.
+
+Run npm ci, npm audit --audit-level=low, node --test
+scripts/check-svg-optimizer.mjs, then the existing build/SEO/contact checks.
+The browser acceptance workflow visits all 12 generated public routes,
+verifies actual local static assets in CI, and tests mobile navigation and
+both contact forms without contacting real external services. The production
+CSS compatibility target follows the
+[Astro v7 migration guidance](https://docs.astro.build/en/guides/upgrade-to/v7/).

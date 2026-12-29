@@ -12,6 +12,8 @@ export default defineConfig({
   },
   vite: {
     plugins: [tailwindcss()],
+    // Astro 7 uses Lightning CSS; retain prefixes for supported browsers.
+    build: { cssTarget: ['chrome111', 'edge111', 'firefox114', 'safari16.4', 'ios16.4'] },
   },
   output: 'static',
 });
