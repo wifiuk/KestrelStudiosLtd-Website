@@ -80,7 +80,7 @@ const widgetStub = `(() => {
     ready() { throw new Error('Async Turnstile must not call ready()'); },
     render(container, options) {
       const id = 'fixture-widget-' + (++next);
-      widgets.set(id, { action: options.action, token: 'fixture-' + options.action + '-' + next });
+      widgets.set(id, { action: options.action, token: 'fixture-' + options.action + '-' + crypto.randomUUID() });
       const marker = document.createElement('div');
       marker.dataset.fixtureWidget = options.action;
       marker.textContent = 'Test human check'; container.append(marker);
@@ -177,6 +177,7 @@ try {
     '/services/tourism-destination-visuals/',
     '/services/3d-site-models-measurements/',
     '/services/stockpile-volume-estimates/',
+    '/services/interactive-aerial-visitor-guides/',
   ];
   const sitePage = await context.newPage();
   const siteErrors = [];
@@ -211,8 +212,43 @@ try {
       }
     }
   }
+  await sitePage.goto(origin + '/services/interactive-aerial-visitor-guides/');
+  const widget = sitePage.frameLocator('iframe[title*="visitor guide"]');
+  assert.equal(await sitePage.locator('iframe[title*="visitor guide"]').getAttribute('sandbox'), '');
+  for (const width of [1280, 1024, 610, 480, 390, 320]) {
+    await sitePage.setViewportSize({ width, height: 850 });
+    assert.ok(await sitePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Service overflow at ' + width);
+    for (const stop of ['desk', 'coffee', 'shop', 'entry']) {
+      await widget.locator('.pin.' + stop + ' .tag').click();
+      assert.ok(await widget.locator('#' + stop + '-detail').isVisible());
+      const size = await widget.locator('html').evaluate(el => [el.scrollWidth, el.clientWidth, el.scrollHeight, el.clientHeight]);
+      assert.ok(size[0] <= size[1] && size[2] <= size[3], 'Widget overflow at ' + width + ' for ' + stop + ' ' + size);
+    }
+  }
+  await widget.locator('#entry').press('ArrowRight');
+  assert.ok(await widget.locator('#desk-detail').isVisible());
+  const sample = sitePage.waitForEvent('popup');
+  await sitePage.locator('a[href="/guides/farm-open-day/"]').click();
+  const standalone = await sample;
+  await standalone.locator('.pin.coffee .tag').click();
+  assert.ok(await standalone.locator('#coffee-detail').isVisible());
+  await standalone.locator('#coffee-detail .go').last().click();
+  assert.ok(await standalone.locator('#shop-detail').isVisible());
+  await standalone.close();
+  await sitePage.locator('a[href="/quote/?service=interactive-aerial-visitor-guides"]').first().click();
+  await sitePage.locator('[data-fixture-widget="quote_form"]').waitFor();
+  const guideService = 'Interactive Aerial Visitor Guides';
+  assert.equal(await sitePage.locator('#quote-service').inputValue(), guideService);
+  await sitePage.locator('#quote-full-name').fill('Synthetic Visitor');
+  await sitePage.locator('#quote-email').fill('guide@example.invalid');
+  await sitePage.locator('#quote-location').fill('Synthetic farm, Kent');
+  await sitePage.locator('#quote-project-details').fill('A standalone page and a widget for the farm.');
+  await sitePage.locator('#quote-submit').click();
+  await sitePage.locator('#quote-success:not(.hidden)').waitFor();
+  assert.equal(quoteRequests.length, 2);
+  assert.equal(quoteRequests[1].service, guideService);
   assert.deepEqual(siteErrors, [], 'No site runtime errors');
-  console.log('All 12 public routes rendered; local assets: ' + (process.env.VERIFY_PUBLIC_ASSETS === '1' ? 'verified' : 'not checked (partial local checkout)'));
+  console.log(`All ${expectedPages.length} main routes rendered. Local assets: ` + (process.env.VERIFY_PUBLIC_ASSETS === '1' ? 'verified' : 'not checked (partial local checkout)'));
 
   const mobile = await context.newPage({ viewport: { width: 360, height: 800 } });
   await mobile.setViewportSize({ width: 360, height: 800 });

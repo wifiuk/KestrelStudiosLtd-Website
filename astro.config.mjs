@@ -6,7 +6,7 @@ const site = process.env.SITE_URL || process.env.PUBLIC_SITE_URL || 'https://www
 
 export default defineConfig({
   site,
-  integrations: [sitemap()],
+  integrations: [sitemap({ filter: (page) => new URL(page).pathname !== '/guides/farm-open-day/' })],
   build: {
     inlineStylesheets: 'always',
   },

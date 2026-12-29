@@ -221,10 +221,9 @@ test('visitor guide enquiries reach the quote inbox and OfficeApp with their ser
   assert.equal(JSON.parse(calls[2].options.body).service, service);
 });
 
-test('the quote service allowlist matches current labels plus the staged visitor guide', () => {
+test('the quote service allowlist matches every currently displayed service label', () => {
   const serviceSource = readFileSync(new URL('../../../src/data/services.ts', import.meta.url), 'utf8');
   const current = [...serviceSource.matchAll(/^    title: '(.*?)',$/gm)].map((match) => match[1]);
-  const staged = [...current, 'Interactive Aerial Visitor Guides'];
-  assert.deepEqual(QUOTE_SERVICES.slice(0, staged.length), staged);
-  assert.equal(QUOTE_SERVICES.length, staged.length + 2);
+  assert.deepEqual(QUOTE_SERVICES.slice(0, current.length), current);
+  assert.equal(QUOTE_SERVICES.length, current.length + 2);
 });
