@@ -211,9 +211,20 @@ test('quote webhook failure retains existing successful-email behaviour', async 
   assert.deepEqual(destinations(calls), [SITEVERIFY, EMAIL_ENDPOINT, WEBHOOK]);
 });
 
-test('the quote service allowlist matches every currently displayed service label', () => {
+test('visitor guide enquiries reach the quote inbox and OfficeApp with their service name', async (t) => {
+  const calls = responses(t);
+  const service = 'Interactive Aerial Visitor Guides';
+  const result = await run({ ...quote, submissionType: 'quote', service });
+  assert.equal(result.status, 200);
+  assert.deepEqual(destinations(calls), [SITEVERIFY, EMAIL_ENDPOINT, WEBHOOK]);
+  assert.ok(new URLSearchParams(calls[1].options.body).get('subject').includes(service));
+  assert.equal(JSON.parse(calls[2].options.body).service, service);
+});
+
+test('the quote service allowlist matches current labels plus the staged visitor guide', () => {
   const serviceSource = readFileSync(new URL('../../../src/data/services.ts', import.meta.url), 'utf8');
   const current = [...serviceSource.matchAll(/^    title: '(.*?)',$/gm)].map((match) => match[1]);
-  assert.deepEqual(QUOTE_SERVICES.slice(0, current.length), current);
-  assert.equal(QUOTE_SERVICES.length, current.length + 2);
+  const staged = [...current, 'Interactive Aerial Visitor Guides'];
+  assert.deepEqual(QUOTE_SERVICES.slice(0, staged.length), staged);
+  assert.equal(QUOTE_SERVICES.length, staged.length + 2);
 });
