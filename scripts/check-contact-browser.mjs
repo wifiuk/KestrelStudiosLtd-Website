@@ -75,8 +75,9 @@ const server = createServer(async (req, res) => {
 const widgetStub = `(() => {
   const widgets = new Map(); let next = 0;
   window.contactFixture = { widgets, resets: [] };
+  const callbackName = new URL(document.currentScript.src).searchParams.get('onload');
   window.turnstile = {
-    ready(callback) { callback(); },
+    ready() { throw new Error('Async Turnstile must not call ready()'); },
     render(container, options) {
       const id = 'fixture-widget-' + (++next);
       widgets.set(id, { action: options.action, token: 'fixture-' + options.action + '-' + next });
@@ -88,6 +89,10 @@ const widgetStub = `(() => {
     getResponse(id) { return widgets.get(id).token; },
     reset(id) { const widget = widgets.get(id); window.contactFixture.resets.push(widget.action); widget.token = 'fixture-' + widget.action + '-' + (++next); },
   };
+  if (!callbackName || typeof window[callbackName] !== 'function') throw new Error('Turnstile onload callback must be present before API execution');
+  // Deliberately deferred past acquisition of window.turnstile: the real
+  // asynchronous script is not safe to render until its callback fires.
+  setTimeout(() => window[callbackName](), 50);
 })();`;
 
 let browser;
@@ -104,6 +109,8 @@ try {
     return route.abort();
   });
   const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto(`${origin}/quote/`);
   await page.locator('[data-fixture-widget="quote_form"]').waitFor();
   await page.locator('[data-fixture-widget="feedback_form"]').waitFor();
@@ -220,6 +227,7 @@ try {
   const mobileFeedback = await mobile.locator('#feedback').boundingBox();
   assert.ok(mobileQuote && mobileFeedback && mobileFeedback.y >= mobileQuote.y + mobileQuote.height - 1, 'Mobile feedback must stack below quote');
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'No horizontal overflow on narrow mobile');
+  assert.deepEqual(pageErrors, [], 'No async Turnstile initialization errors');
   console.log('Browser acceptance passed: desktop right-hand feedback, mobile stacking, independent widgets, validation, failed send and retry, no feedback lead, quote regression. All outbound calls stubbed.');
 } finally {
   await browser?.close();
