@@ -1,0 +1,116 @@
+---
+const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? '';
+const quoteEndpoint = import.meta.env.PUBLIC_QUOTE_FORM_ENDPOINT ?? '';
+const formConfigured = Boolean(turnstileSiteKey && quoteEndpoint);
+const inputClass = 'w-full min-w-0 bg-panel border border-border-light rounded-md px-3 py-2.5 text-cream font-barlow text-sm outline-none transition-all focus:border-orange/40 focus:shadow-[0_0_0_3px_rgba(224,98,24,0.08)] placeholder:text-muted';
+const labelClass = 'block mb-1.5 font-barlow-condensed text-[13px] font-semibold uppercase tracking-wider text-silver';
+---
+
+<section id="feedback" class="min-w-0 bg-surface border border-border-subtle rounded-lg p-5 sm:p-7 scroll-mt-24" aria-labelledby="feedback-heading">
+  <h2 id="feedback-heading" class="font-barlow-condensed text-lg font-semibold uppercase tracking-wider text-cream mb-2 flex items-center gap-2.5">
+    <span class="text-orange" aria-hidden="true">&#9678;</span> Leave Feedback
+  </h2>
+  <p class="text-sm leading-relaxed text-muted mb-5">
+    Tell us about your experience, share a suggestion or let us know how we can improve.
+  </p>
+
+  {!formConfigured && (
+    <p role="status" class="mb-4 rounded-md border border-red-500/30 bg-red-500/8 px-3 py-2 text-sm text-red-100">
+      The feedback form is temporarily unavailable. Please try again later.
+    </p>
+  )}
+
+  <form id="feedback-form" method="post" data-turnstile-site-key={turnstileSiteKey} data-quote-endpoint={quoteEndpoint} class="space-y-4" novalidate>
+    <input type="hidden" name="submissionType" value="feedback" />
+    <div>
+      <label for="feedback-name" class={labelClass}>Full Name <span class="text-orange">*</span></label>
+      <input id="feedback-name" name="fullName" type="text" required maxlength="120" autocomplete="name" placeholder="Your name" class={inputClass} />
+    </div>
+    <div>
+      <label for="feedback-email" class={labelClass}>Email Address <span class="text-orange">*</span></label>
+      <input id="feedback-email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com" class={inputClass} />
+    </div>
+    <div>
+      <label for="feedback-message" class={labelClass}>Your Feedback <span class="text-orange">*</span></label>
+      <textarea id="feedback-message" name="feedbackMessage" required maxlength="4000" rows="5" placeholder="What would you like us to know?" class:list={[inputClass, 'resize-y']} aria-describedby="feedback-privacy"></textarea>
+      <p id="feedback-privacy" class="mt-1.5 text-xs text-muted">Please don't include payment details or other sensitive information.</p>
+    </div>
+    <div class="hidden" aria-hidden="true">
+      <label for="feedback-website">Website</label>
+      <input id="feedback-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+    </div>
+    <div>
+      <div data-contact-turnstile data-action="feedback_form" data-size="compact"></div>
+      <p data-turnstile-status class="mt-2 text-xs text-muted" aria-live="polite">Protected by Cloudflare Turnstile.</p>
+    </div>
+    <p id="feedback-form-error" role="alert" class="hidden rounded-md border border-red-500/30 bg-red-500/8 px-3 py-2 text-sm text-red-100"></p>
+    <button id="feedback-submit" type="submit" disabled class="w-full bg-orange hover:bg-orange-hover disabled:cursor-not-allowed disabled:bg-orange/50 text-white py-3 rounded font-barlow-condensed font-semibold text-sm uppercase tracking-wider transition-colors cursor-pointer">
+      Send Feedback
+    </button>
+  </form>
+
+  <noscript><p class="mt-2 text-sm text-muted">Please enable JavaScript to use the protected feedback form.</p></noscript>
+
+  <div id="feedback-success" class="hidden py-4" role="status" aria-live="polite">
+    <p class="font-barlow-condensed text-lg font-semibold text-cream">Thank you for your feedback.</p>
+    <p class="text-sm text-muted mt-2">We've received your message and appreciate you taking the time to get in touch.</p>
+  </div>
+</section>
+
+<script>
+  import { getContactToken, initContactTurnstile, resetContactChallenge } from '../scripts/contact-turnstile';
+  initContactTurnstile();
+
+  const form = document.getElementById('feedback-form');
+  const button = document.getElementById('feedback-submit');
+  const errorBox = document.getElementById('feedback-form-error');
+  const success = document.getElementById('feedback-success');
+  let sending = false;
+  if (form instanceof HTMLFormElement && button instanceof HTMLButtonElement &&
+    form.dataset.quoteEndpoint && form.dataset.turnstileSiteKey) button.disabled = false;
+
+  function showError(message: string) {
+    if (!errorBox) return;
+    errorBox.textContent = message;
+    errorBox.classList.toggle('hidden', !message);
+  }
+
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!(form instanceof HTMLFormElement) || !(button instanceof HTMLButtonElement) || sending) return;
+    showError('');
+    if (!form.reportValidity()) return;
+    const endpoint = form.dataset.quoteEndpoint;
+    if (!endpoint || !form.dataset.turnstileSiteKey) {
+      showError('The feedback form is temporarily unavailable. Please try again later.');
+      return;
+    }
+    const token = getContactToken(form).trim();
+    if (!token) {
+      showError('Please complete the human check before submitting.');
+      return;
+    }
+    const data = new FormData(form);
+    data.set('turnstileToken', token);
+    data.set('submittedFrom', window.location.origin + window.location.pathname);
+    sending = true;
+    button.disabled = true;
+    button.textContent = 'Sending...';
+    try {
+      const response = await fetch(endpoint, { method: 'POST', body: data });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.success !== true) {
+        throw new Error(typeof result?.message === 'string' ? result.message : 'We could not send your feedback. Please try again.');
+      }
+      form.reset();
+      form.classList.add('hidden');
+      success?.classList.remove('hidden');
+    } catch (error) {
+      showError(error instanceof Error ? error.message : 'We could not send your feedback. Please try again.');
+      resetContactChallenge(form);
+      sending = false;
+      button.disabled = false;
+      button.textContent = 'Send Feedback';
+    }
+  });
+</script>

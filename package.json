@@ -10,7 +10,9 @@
     "build": "astro build",
     "preview": "astro preview",
     "check:seo": "node scripts/check-seo.mjs",
-    "astro": "astro"
+    "astro": "astro",
+    "test:contact": "node --test cloudflare/quote-form-worker/test/contact.test.js",
+    "check:contact": "node --check cloudflare/quote-form-worker/src/index.js && node --check cloudflare/quote-form-worker/src/contact-validation.js && node --check scripts/check-contact-browser.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.2",

@@ -4,3 +4,13 @@ compatibility_date = "2026-04-17"
 
 [observability.logs]
 enabled = true
+
+# Shared submit allowance for quote and feedback. Cloudflare's native rate
+# limiter is approximate per edge location; Turnstile still protects every POST.
+[[ratelimits]]
+name = "CONTACT_FORM_LIMITER"
+namespace_id = "63178231"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60

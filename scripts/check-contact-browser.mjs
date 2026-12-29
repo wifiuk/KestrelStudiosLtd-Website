@@ -1,0 +1,172 @@
+/** Isolated browser acceptance against the built public contact page and actual
+ * Worker handler. CAPTCHA, provider email and OfficeApp are deterministic stubs;
+ * no real requests or credentials ever leave this test. */
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { dirname, extname, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import worker from '../cloudflare/quote-form-worker/src/index.js';
+
+const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
+const origin = 'http://127.0.0.1:4321';
+const dist = resolve(dirname(fileURLToPath(import.meta.url)), '../dist');
+const env = {
+  ALLOWED_ORIGIN: origin, TURNSTILE_SECRET_KEY: 'fixture-only',
+  FORWARD_EMAIL_API_TOKEN: 'not-a-real-token', FORWARD_EMAIL_FROM_EMAIL: 'office@example.invalid', QUOTE_TO_EMAIL: 'inbox@example.invalid',
+  OFFICEAPP_QUOTE_WEBHOOK_URL: 'https://office.example.invalid/api/webhooks/website-quote', OFFICEAPP_QUOTE_WEBHOOK_SECRET: 'fixture-only',
+  CF_ACCESS_CLIENT_ID: 'fixture-only', CF_ACCESS_CLIENT_SECRET: 'fixture-only',
+  CONTACT_FORM_LIMITER: { async limit() { return { success: true }; } },
+};
+const emailRequests = [];
+const quoteRequests = [];
+const contactRequests = [];
+const usedTokens = new Set();
+let failNextDelivery = false;
+const originalFetch = globalThis.fetch;
+// Stub the server's outbound networking. Never fall through to originalFetch.
+globalThis.fetch = async (destination, options) => {
+  const url = String(destination);
+  if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') {
+    const token = options.body.get('response');
+    const action = token.startsWith('fixture-quote_form-') ? 'quote_form' : token.startsWith('fixture-feedback_form-') ? 'feedback_form' : '';
+    const success = Boolean(action) && !usedTokens.has(token);
+    usedTokens.add(token);
+    return new Response(JSON.stringify({ success, action, hostname: '127.0.0.1' }));
+  }
+  if (url === 'https://api.forwardemail.net/v1/emails') {
+    emailRequests.push(new URLSearchParams(options.body));
+    if (failNextDelivery) { failNextDelivery = false; return new Response('', { status: 503 }); }
+    return new Response('{}');
+  }
+  if (url === env.OFFICEAPP_QUOTE_WEBHOOK_URL) {
+    quoteRequests.push(JSON.parse(options.body));
+    return new Response('{}');
+  }
+  throw new Error('Unexpected external request in contact acceptance test');
+};
+
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.ico': 'image/x-icon' };
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, origin);
+    if (url.pathname === '/contact-test') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const headers = new Headers({ ...req.headers, 'CF-Connecting-IP': '192.0.2.10' });
+      const input = new Request(url.href, { method: req.method, headers,
+        ...(!['GET', 'HEAD'].includes(req.method) ? { body: Buffer.concat(chunks) } : {}) });
+      if (req.method === 'POST') contactRequests.push(Object.fromEntries((await input.clone().formData()).entries()));
+      const response = await worker.fetch(input, env);
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      res.end(Buffer.from(await response.arrayBuffer()));
+      return;
+    }
+    let path = resolve(dist, `.${decodeURIComponent(url.pathname)}`);
+    if (path !== dist && !path.startsWith(`${dist}${sep}`)) { res.writeHead(404); res.end(); return; }
+    if ((await stat(path)).isDirectory()) path = resolve(path, 'index.html');
+    res.writeHead(200, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream' });
+    res.end(await readFile(path));
+  } catch (_error) { if (!res.headersSent) res.writeHead(404); res.end(); }
+});
+
+// The browser receives separate, synthetic widget IDs/tokens scoped to actions.
+// Resetting one widget changes only its own token. No real CAPTCHA is solved.
+const widgetStub = `(() => {
+  const widgets = new Map(); let next = 0;
+  window.contactFixture = { widgets, resets: [] };
+  window.turnstile = {
+    ready(callback) { callback(); },
+    render(container, options) {
+      const id = 'fixture-widget-' + (++next);
+      widgets.set(id, { action: options.action, token: 'fixture-' + options.action + '-' + next });
+      const marker = document.createElement('div');
+      marker.dataset.fixtureWidget = options.action;
+      marker.textContent = 'Test human check'; container.append(marker);
+      return id;
+    },
+    getResponse(id) { return widgets.get(id).token; },
+    reset(id) { const widget = widgets.get(id); window.contactFixture.resets.push(widget.action); widget.token = 'fixture-' + widget.action + '-' + (++next); },
+  };
+})();`;
+
+let browser;
+try {
+  await new Promise((accept, reject) => { server.once('error', reject); server.listen(4321, '127.0.0.1', accept); });
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await context.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin) return route.continue();
+    if (url.origin === 'https://challenges.cloudflare.com' && url.pathname === '/turnstile/v0/api.js') {
+      return route.fulfill({ status: 200, contentType: 'text/javascript', body: widgetStub });
+    }
+    return route.abort();
+  });
+  const page = await context.newPage();
+  await page.goto(`${origin}/quote/`);
+  await page.locator('[data-fixture-widget="quote_form"]').waitFor();
+  await page.locator('[data-fixture-widget="feedback_form"]').waitFor();
+  const quoteBox = await page.locator('#quote-form').boundingBox();
+  const feedbackBox = await page.locator('#feedback').boundingBox();
+  assert.ok(quoteBox && feedbackBox && feedbackBox.x > quoteBox.x + quoteBox.width - 1, 'Desktop feedback must be in right-hand column');
+  assert.equal(await page.locator('#feedback-form [name="service"]').count(), 0);
+  assert.equal(await page.locator('#feedback-form [name="projectLocation"]').count(), 0);
+
+  // Native required-field checks must not result in an HTTP submission.
+  await page.locator('#feedback-submit').click();
+  assert.equal(contactRequests.length, 0);
+  await page.locator('#feedback-name').fill('UAT Visitor');
+  await page.locator('#feedback-email').fill('visitor@example.invalid');
+  await page.locator('#feedback-message').fill('Helpful website. <script>not HTML</script>');
+  const quoteWidget = await page.locator('#quote-form [data-contact-turnstile]').getAttribute('data-widget-id');
+  const feedbackWidget = await page.locator('#feedback-form [data-contact-turnstile]').getAttribute('data-widget-id');
+  assert.notEqual(quoteWidget, feedbackWidget);
+  const originalQuoteToken = await page.evaluate((id) => window.contactFixture.widgets.get(id).token, quoteWidget);
+  failNextDelivery = true;
+  await page.locator('#feedback-submit').click();
+  await page.locator('#feedback-form-error:not(.hidden)').waitFor();
+  assert.match(await page.locator('#feedback-form-error').innerText(), /could not send/i);
+  assert.deepEqual(await page.evaluate(() => window.contactFixture.resets), ['feedback_form']);
+  assert.equal(await page.evaluate((id) => window.contactFixture.widgets.get(id).token, quoteWidget), originalQuoteToken);
+  assert.equal(quoteRequests.length, 0);
+  await page.locator('#feedback-submit').click();
+  await page.locator('#feedback-success:not(.hidden)').waitFor();
+  assert.match(await page.locator('#feedback-success').innerText(), /Thank you for your feedback/);
+  assert.equal(quoteRequests.length, 0);
+  assert.equal(emailRequests.length, 2); // one rejected, one accepted, both stubbed
+  assert.equal(emailRequests[1].get('subject'), 'Website feedback');
+  assert.equal(emailRequests[1].get('to'), env.QUOTE_TO_EMAIL);
+  assert.equal(emailRequests[1].has('html'), false);
+  assert.match(emailRequests[1].get('text'), /<script>not HTML<\/script>/);
+  assert.deepEqual(Object.keys(contactRequests[1]).sort(), ['email', 'feedbackMessage', 'fullName', 'submissionType', 'submittedFrom', 'turnstileToken', 'website'].sort());
+  assert.notEqual(contactRequests[0].turnstileToken, contactRequests[1].turnstileToken);
+
+  // The old quote workflow remains independently usable after feedback.
+  await page.locator('#quote-full-name').fill('UAT Quoter');
+  await page.locator('#quote-email').fill('quoter@example.invalid');
+  await page.locator('#quote-service').selectOption('Property Photography and Video');
+  await page.locator('#quote-location').fill('Synthetic address, Kent');
+  await page.locator('#quote-project-details').fill('Synthetic quote enquiry');
+  await page.locator('#quote-submit').click();
+  await page.locator('#quote-success:not(.hidden)').waitFor();
+  assert.equal(quoteRequests.length, 1);
+  assert.equal(quoteRequests[0].service, 'Property Photography and Video');
+  assert.equal(emailRequests.length, 3);
+  assert.equal(contactRequests[2].submissionType, 'quote');
+  assert.equal(contactRequests[2].turnstileToken, originalQuoteToken);
+
+  const mobile = await context.newPage({ viewport: { width: 360, height: 800 } });
+  await mobile.setViewportSize({ width: 360, height: 800 });
+  await mobile.goto(`${origin}/quote/`);
+  await mobile.locator('[data-fixture-widget="feedback_form"]').waitFor();
+  const mobileQuote = await mobile.locator('#quote-form').boundingBox();
+  const mobileFeedback = await mobile.locator('#feedback').boundingBox();
+  assert.ok(mobileQuote && mobileFeedback && mobileFeedback.y >= mobileQuote.y + mobileQuote.height - 1, 'Mobile feedback must stack below quote');
+  assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'No horizontal overflow on narrow mobile');
+  console.log('Browser acceptance passed: desktop right-hand feedback, mobile stacking, independent widgets, validation, failed send and retry, no feedback lead, quote regression. All outbound calls stubbed.');
+} finally {
+  await browser?.close();
+  await new Promise((accept) => server.close(accept));
+  globalThis.fetch = originalFetch;
+}

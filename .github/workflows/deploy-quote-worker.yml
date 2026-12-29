@@ -30,7 +30,15 @@ jobs:
           node-version: '22.12.0'
 
       - name: Install Wrangler
-        run: npm install --global wrangler
+        run: npm install --global wrangler@4.157.0
+
+      - name: Validate contact worker
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npm run check:contact
+          npm run test:contact
+          wrangler deploy --dry-run --outdir "$RUNNER_TEMP/kestrel-worker-check" --config cloudflare/quote-form-worker/wrangler.toml
 
       - name: Deploy worker
         env:

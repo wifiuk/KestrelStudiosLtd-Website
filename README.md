@@ -129,3 +129,36 @@ Add the `modelSrc` field to the relevant service in `src/data/services.ts`:
 ### Step 4 — Restart the dev server
 
 The viewer supports drag to orbit, scroll to zoom, and right-click to pan. It uses Google's [`<model-viewer>`](https://modelviewer.dev) web component, loaded via the BaseLayout.
+
+## Contact and feedback
+
+The Contact page (/quote/) keeps the existing quote form and adds a separate
+feedback form alongside it. Feedback sends a plain-text message to the same
+configured contact recipient (QUOTE_TO_EMAIL), with subject Website feedback;
+it never creates an OfficeApp lead. No additional email address or secret is
+needed. The existing quote workflow is retained, including older cached quote
+forms that do not send the submissionType field.
+
+Both forms use independent Turnstile widgets/actions. The Worker requires a
+valid challenge matching the allowed hostname and form action, validates a
+strict field allowlist and bounded input, rejects files, and uses the shared
+native Cloudflare rate-limit binding (10 requests per 60 seconds per client IP
+per edge location). This is an approximate abuse-control limit, not a globally
+consistent quota. Missing or unavailable validation/rate-limit infrastructure
+fails closed. See [Workers rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+and [Turnstile server-side validation](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/).
+
+### Validation and rollout
+
+- npm run check:contact and npm run test:contact check syntax and isolated Worker behavior.
+- The Validate contact forms PR workflow builds the real website, checks SEO,
+  dry-runs the Worker bundle/bindings using Wrangler, and exercises the two
+  forms in desktop/mobile Chromium with stubbed external services.
+- After approval, deploy the Worker before verifying the new website release.
+  The two existing main-branch deployment workflows are separate: while they
+  converge, an old Worker rejects new feedback submissions instead of creating
+  a quote. Old quote submissions remain compatible with the updated Worker.
+- No real emails or OfficeApp leads are created in automated tests.
+- Dependencies and the lockfile are unchanged by this feature. Existing
+  dependency audit findings require separate review; the website is deployed as
+  static files and the contact Worker runs independently of the Astro build.
