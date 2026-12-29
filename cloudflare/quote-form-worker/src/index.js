@@ -1,8 +1,12 @@
+import { ContactValidationError, SUBMISSION_TYPE, parseContactRequest, verifyContactChallenge } from './contact-validation.js';
+
 const json = (body, init = {}) =>
   new Response(JSON.stringify(body), {
     ...init,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
       ...init.headers,
     },
   });
@@ -43,16 +47,12 @@ const buildCorsHeaders = (origin, allowedOrigins) => {
 };
 
 const sanitize = (value) => String(value ?? '').trim();
-const MAX_FIELD_LENGTH = 4000;
-const MAX_PROJECT_DETAILS_LENGTH = 12000;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const getClientIp = (request) =>
-  request.headers.get('CF-Connecting-IP') ||
-  request.headers.get('X-Forwarded-For') ||
-  '';
-
-const normalizeField = (value, maxLength = MAX_FIELD_LENGTH) => sanitize(value).slice(0, maxLength);
+// Only Cloudflare's client IP is trusted; never use an arbitrary X-Forwarded-For
+// header as the rate-limit key. Missing or malformed IPs share a bounded bucket.
+const getClientIp = (request) => {
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  return /^[a-f0-9:.]{1,64}$/i.test(ip) ? ip : '';
+};
 
 const getQuoteLocationSuggestions = async ({ apiKey, query }) => {
   const trimmedQuery = sanitize(query);
@@ -124,66 +124,6 @@ const resolveQuoteLocation = async ({ apiKey, placeId, fallback }) => {
   return sanitize(payload.formattedAddress) || sanitize(fallback) || null;
 };
 
-const parseRequest = async (request) => {
-  const contentType = request.headers.get('Content-Type') || '';
-
-  if (contentType.includes('multipart/form-data') || contentType.includes('application/x-www-form-urlencoded')) {
-    const formData = await request.formData();
-
-    return {
-      payload: {
-        fullName: normalizeField(formData.get('fullName')),
-        email: normalizeField(formData.get('email')),
-        phone: normalizeField(formData.get('phone')),
-        businessName: normalizeField(formData.get('businessName')),
-        service: normalizeField(formData.get('service')),
-        projectLocation: normalizeField(formData.get('projectLocation')),
-        preferredDate: normalizeField(formData.get('preferredDate')),
-        projectDetails: normalizeField(formData.get('projectDetails'), MAX_PROJECT_DETAILS_LENGTH),
-        referenceNotes: normalizeField(formData.get('referenceNotes')),
-        website: normalizeField(formData.get('website')),
-        turnstileToken: normalizeField(formData.get('turnstileToken')),
-        submittedFrom: normalizeField(formData.get('submittedFrom')),
-      },
-    };
-  }
-
-  const payload = await request.json();
-  return {
-    payload: {
-      fullName: normalizeField(payload.fullName),
-      email: normalizeField(payload.email),
-      phone: normalizeField(payload.phone),
-      businessName: normalizeField(payload.businessName),
-      service: normalizeField(payload.service),
-      projectLocation: normalizeField(payload.projectLocation),
-      preferredDate: normalizeField(payload.preferredDate),
-      projectDetails: normalizeField(payload.projectDetails, MAX_PROJECT_DETAILS_LENGTH),
-      referenceNotes: normalizeField(payload.referenceNotes),
-      website: normalizeField(payload.website),
-      turnstileToken: normalizeField(payload.turnstileToken),
-      submittedFrom: normalizeField(payload.submittedFrom),
-    },
-  };
-};
-
-const validatePayload = (payload) => {
-  const errors = [];
-
-  if (!sanitize(payload.fullName)) errors.push('Full name is required.');
-  if (!sanitize(payload.email)) errors.push('Email address is required.');
-  if (sanitize(payload.email) && !EMAIL_PATTERN.test(sanitize(payload.email))) {
-    errors.push('Please provide a valid email address.');
-  }
-  if (!sanitize(payload.service)) errors.push('Please select a service.');
-  if (!sanitize(payload.projectLocation)) errors.push('Project location is required.');
-  if (!sanitize(payload.projectDetails)) errors.push('Project details are required.');
-  if (!sanitize(payload.turnstileToken)) errors.push('Turnstile verification token is missing.');
-  if (sanitize(payload.website)) errors.push('Spam submission rejected.');
-
-  return errors;
-};
-
 const verifyTurnstile = async ({ secret, token, remoteIp }) => {
   const formData = new FormData();
   formData.set('secret', secret);
@@ -197,6 +137,7 @@ const verifyTurnstile = async ({ secret, token, remoteIp }) => {
   const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
     method: 'POST',
     body: formData,
+    signal: AbortSignal.timeout(10000),
   });
 
   if (!response.ok) {
@@ -208,6 +149,20 @@ const verifyTurnstile = async ({ secret, token, remoteIp }) => {
 
 const buildEmailContent = (payload) => {
   const submittedAt = new Date().toISOString();
+  if (payload.submissionType === SUBMISSION_TYPE.FEEDBACK) {
+    return {
+      // A fixed subject and a plain-text body: customer text cannot add mail
+      // headers, recipients, attachments, HTML or executable content.
+      subject: 'Website feedback',
+      text: [
+        `Name: ${payload.fullName}`,
+        `Email: ${payload.email}`,
+        `Submitted from: ${payload.submittedFrom}`,
+        `Submitted at: ${submittedAt}`,
+        '', 'Feedback:', payload.feedbackMessage,
+      ].join('\n'),
+    };
+  }
   const subject = `New quote request: ${sanitize(payload.service)} - ${sanitize(payload.fullName)}`;
   const lines = [
     `Name: ${sanitize(payload.fullName)}`,
@@ -231,7 +186,7 @@ const buildEmailContent = (payload) => {
   };
 };
 
-const sendQuoteEmail = async ({
+const sendContactEmail = async ({
   forwardEmailApiToken,
   forwardEmailFromEmail,
   quoteToEmail,
@@ -254,13 +209,15 @@ const sendQuoteEmail = async ({
       'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
     },
     body: requestBody.toString(),
+    signal: AbortSignal.timeout(10000),
   });
 
   if (!response.ok) {
     throw new Error(`Email send failed with status ${response.status}.`);
   }
 
-  return response.json();
+  // Delivery is confirmed by its successful HTTP status, not by whether the
+  // provider returns a JSON body (a successful empty body must not cause retry).
 };
 
 const sendQuoteWebhook = async ({
@@ -314,6 +271,9 @@ export default {
     const corsHeaders = buildCorsHeaders(origin, allowedOrigins);
 
     if (request.method === 'OPTIONS') {
+      if (!isOriginAllowed(origin, allowedOrigins)) {
+        return json({ success: false, message: 'Origin not allowed.' }, { status: 403, headers: corsHeaders });
+      }
       return new Response(null, {
         status: 204,
         headers: corsHeaders,
@@ -383,7 +343,8 @@ export default {
       !env.FORWARD_EMAIL_API_TOKEN ||
       !env.FORWARD_EMAIL_FROM_EMAIL ||
       !env.QUOTE_TO_EMAIL ||
-      allowedOrigins.length === 0
+      allowedOrigins.length === 0 ||
+      typeof env.CONTACT_FORM_LIMITER?.limit !== 'function'
     ) {
       return json(
         { success: false, message: 'Server is not configured.' },
@@ -391,23 +352,27 @@ export default {
       );
     }
 
-    let payload;
+    // One shared server-side limiter covers both submissions, before body
+    // parsing or any paid/remote API. A failed binding must never skip the limit.
     try {
-      const parsedRequest = await parseRequest(request);
-      payload = parsedRequest.payload;
+      const rate = await env.CONTACT_FORM_LIMITER.limit({ key: `kestrel-contact:${getClientIp(request) || 'unknown'}` });
+      if (rate?.success !== true) {
+        return json({ success: false, message: 'Too many requests. Please try again in a minute.' },
+          { status: 429, headers: { ...corsHeaders, 'Retry-After': '60' } });
+      }
     } catch {
-      return json(
-        { success: false, message: 'Invalid request payload.' },
-        { status: 400, headers: corsHeaders },
-      );
+      console.error('Contact form rate limiter unavailable.');
+      return json({ success: false, message: 'The contact form is temporarily unavailable.' },
+        { status: 503, headers: corsHeaders });
     }
 
-    const validationErrors = validatePayload(payload);
-
-    if (validationErrors.length > 0) {
+    let payload;
+    try {
+      payload = await parseContactRequest(request);
+    } catch (error) {
       return json(
-        { success: false, message: validationErrors[0] },
-        { status: 400, headers: corsHeaders },
+        { success: false, message: error instanceof ContactValidationError ? error.message : 'Invalid request payload.' },
+        { status: error instanceof ContactValidationError ? error.status : 400, headers: corsHeaders },
       );
     }
 
@@ -418,7 +383,7 @@ export default {
         remoteIp: getClientIp(request),
       });
 
-      if (!turnstileResult.success) {
+      if (!verifyContactChallenge(turnstileResult, payload.submissionType, allowedOrigins, origin)) {
         return json(
           {
             success: false,
@@ -428,14 +393,18 @@ export default {
         );
       }
 
-      await sendQuoteEmail({
+      // Derive the source from verified site identity; never forward an
+      // attacker-controlled URL, search parameters or fragment to email/CRM.
+      payload.submittedFrom = `https://${turnstileResult.hostname}/quote/`;
+
+      await sendContactEmail({
         forwardEmailApiToken: env.FORWARD_EMAIL_API_TOKEN,
         forwardEmailFromEmail: env.FORWARD_EMAIL_FROM_EMAIL,
         quoteToEmail: env.QUOTE_TO_EMAIL,
         payload,
       });
 
-      if (isWebhookConfigured(env)) {
+      if (payload.submissionType === SUBMISSION_TYPE.QUOTE && isWebhookConfigured(env)) {
         try {
           await sendQuoteWebhook({
             officeAppQuoteWebhookUrl: env.OFFICEAPP_QUOTE_WEBHOOK_URL,
@@ -450,7 +419,7 @@ export default {
             error instanceof Error ? error.message : 'unknown error',
           );
         }
-      } else {
+      } else if (payload.submissionType === SUBMISSION_TYPE.QUOTE) {
         console.warn('Quote webhook delivery skipped: webhook is not configured.');
       }
 
@@ -459,10 +428,8 @@ export default {
         { status: 200, headers: corsHeaders },
       );
     } catch (error) {
-      console.error(
-        'Quote form submission failed:',
-        error instanceof Error ? error.message : 'unknown error',
-      );
+      // Do not log customer content, secrets or arbitrary exception text.
+      console.error('Contact form submission failed.');
       return json(
         {
           success: false,

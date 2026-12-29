@@ -1,0 +1,41 @@
+name: Validate contact forms
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.12.0'
+          cache: npm
+      - run: npm ci
+      - run: npm run check:contact
+      - run: npm run test:contact
+      - name: Build isolated test website
+        env:
+          PUBLIC_TURNSTILE_SITE_KEY: isolated-test-key
+          PUBLIC_QUOTE_FORM_ENDPOINT: http://127.0.0.1:4321/contact-test
+          ASTRO_TELEMETRY_DISABLED: '1'
+        run: |
+          npm run build
+          npm run check:seo
+      - name: Install isolated QA tooling
+        run: npm install --prefix "$RUNNER_TEMP/kestrel-contact-tools" --no-save --no-package-lock wrangler@4.157.0 playwright@1.66.1
+      - name: Validate Worker bundle and bindings
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: '"$RUNNER_TEMP/kestrel-contact-tools/node_modules/.bin/wrangler" deploy --dry-run --outdir "$RUNNER_TEMP/kestrel-worker-check" --config cloudflare/quote-form-worker/wrangler.toml'
+      - name: Install Chromium
+        run: '"$RUNNER_TEMP/kestrel-contact-tools/node_modules/.bin/playwright" install --with-deps chromium'
+      - name: Test both contact forms in browser
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/kestrel-contact-tools/node_modules/playwright/index.mjs"
+          node scripts/check-contact-browser.mjs

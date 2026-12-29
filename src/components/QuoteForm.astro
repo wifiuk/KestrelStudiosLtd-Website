@@ -15,11 +15,13 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
 
 <form
   id="quote-form"
+  method="post"
   class="space-y-0"
   data-turnstile-site-key={turnstileSiteKey}
   data-quote-endpoint={quoteEndpoint}
   novalidate
 >
+  <input type="hidden" name="submissionType" value="quote" />
   <div class="font-barlow-condensed text-[15px] font-semibold uppercase tracking-[2px] text-cream pb-3 border-b border-border-subtle mb-6">
     Your Details
   </div>
@@ -32,6 +34,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
       <input
         id="quote-full-name"
         name="fullName"
+        maxlength="120"
         type="text"
         required
         autocomplete="name"
@@ -46,6 +49,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
       <input
         id="quote-email"
         name="email"
+        maxlength="254"
         type="email"
         required
         autocomplete="email"
@@ -63,6 +67,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
       <input
         id="quote-phone"
         name="phone"
+        maxlength="40"
         type="tel"
         autocomplete="tel"
         placeholder="07XXX XXX XXX"
@@ -76,6 +81,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
       <input
         id="quote-business-name"
         name="businessName"
+        maxlength="160"
         type="text"
         autocomplete="organization"
         placeholder="Your company (if applicable)"
@@ -117,6 +123,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
         <input
           id="quote-location"
           name="projectLocation"
+        maxlength="300"
           type="text"
           required
           autocomplete="street-address"
@@ -154,6 +161,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
     <textarea
       id="quote-project-details"
       name="projectDetails"
+        maxlength="12000"
       required
       rows="6"
       placeholder="Tell us about your project — what do you need, what's the context, any specific requirements?"
@@ -168,6 +176,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
     <input
       id="quote-reference-notes"
       name="referenceNotes"
+        maxlength="4000"
       type="text"
       placeholder="Optional note about plans, images, or documents you can send later"
       class="w-full bg-surface border border-border-light rounded-md px-4 py-3.5 text-cream font-barlow text-[15px] outline-none transition-all focus:border-orange/40 focus:shadow-[0_0_0_3px_rgba(224,98,24,0.08)] placeholder:text-muted"
@@ -181,30 +190,30 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
 
   <div class="mb-4">
     <div
-      class="cf-turnstile"
-      data-sitekey={turnstileSiteKey}
-      data-theme="dark"
+      data-contact-turnstile
       data-size="flexible"
       data-action="quote_form"
     ></div>
-    <p class="mt-2 text-xs text-muted">
+    <p data-turnstile-status class="mt-2 text-xs text-muted" aria-live="polite">
       This form is protected by Cloudflare Turnstile to reduce spam submissions.
     </p>
   </div>
 
-  <div id="quote-form-error" class="hidden mb-4 rounded-lg border border-red-500/30 bg-red-500/8 px-4 py-3 text-sm text-red-100"></div>
+  <div id="quote-form-error" role="alert" class="hidden mb-4 rounded-lg border border-red-500/30 bg-red-500/8 px-4 py-3 text-sm text-red-100"></div>
 
   <button
     id="quote-submit"
     type="submit"
     class="w-full bg-orange hover:bg-orange-hover disabled:cursor-not-allowed disabled:bg-orange/50 text-white py-4 rounded font-barlow-condensed font-semibold text-base uppercase tracking-[1.5px] shadow-[0_4px_24px_rgba(224,98,24,0.25)] hover:shadow-[0_6px_32px_rgba(224,98,24,0.35)] transition-all mt-8 border-none cursor-pointer"
-    disabled={!formConfigured}
+    disabled
   >
     Submit Quote Request
   </button>
 </form>
 
-<div id="quote-success" class="hidden text-center py-16">
+<noscript><p class="mt-2 text-sm text-muted">Please enable JavaScript to use the protected quote form.</p></noscript>
+
+<div id="quote-success" class="hidden text-center py-16" role="status" aria-live="polite">
   <div class="w-16 h-16 bg-orange/[0.08] border border-border-orange rounded-full flex items-center justify-center mx-auto mb-6 text-orange text-2xl">
     &#10003;
   </div>
@@ -213,8 +222,6 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
     Thanks for getting in touch. We’ve received your request and will get back to you within 24 hours.
   </p>
 </div>
-
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 
 <style>
   .quote-date-input::-webkit-calendar-picker-indicator {
@@ -234,10 +241,15 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
 </style>
 
 <script>
+  import { getContactToken, initContactTurnstile, resetContactChallenge } from '../scripts/contact-turnstile';
+  initContactTurnstile();
+
   const form = document.getElementById('quote-form');
   const submitButton = document.getElementById('quote-submit');
   const success = document.getElementById('quote-success');
   const errorBox = document.getElementById('quote-form-error');
+  if (form instanceof HTMLFormElement && submitButton instanceof HTMLButtonElement &&
+    form.dataset.quoteEndpoint && form.dataset.turnstileSiteKey) submitButton.disabled = false;
   const locationInput = document.getElementById('quote-location');
   const locationSuggestions = document.getElementById('quote-location-suggestions');
   const locationHelper = document.getElementById('quote-location-helper');
@@ -250,6 +262,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
   let addressLookupAbort;
   let selectedLocationValue = '';
   let addressLookupConfigured = false;
+  let isSubmitting = false;
 
   const selectedServiceParam = new URLSearchParams(window.location.search).get('service')?.trim();
   const selectedServiceValue = selectedServiceParam ? serviceParamMap[selectedServiceParam] : '';
@@ -431,7 +444,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
       return;
     }
 
-    if (!form.reportValidity()) {
+    if (isSubmitting || !form.reportValidity()) {
       return;
     }
 
@@ -444,7 +457,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
     }
 
     const formData = new FormData(form);
-    const turnstileToken = String(formData.get('cf-turnstile-response') ?? '').trim();
+    const turnstileToken = getContactToken(form).trim();
 
     if (!turnstileToken) {
       setError('Please complete the human check before submitting.');
@@ -452,7 +465,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
     }
 
     formData.set('turnstileToken', turnstileToken);
-    formData.set('submittedFrom', window.location.href);
+    formData.set('submittedFrom', window.location.origin + window.location.pathname);
 
     if (
       addressLookupConfigured
@@ -464,6 +477,7 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
       return;
     }
 
+    isSubmitting = true;
     submitButton.disabled = true;
     submitButton.textContent = 'Sending...';
 
@@ -484,9 +498,8 @@ const communitySupportServiceLabel = 'Community support / charity enquiry';
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Something went wrong while sending your quote request.');
-      if (window.turnstile) {
-        window.turnstile.reset();
-      }
+      resetContactChallenge(form);
+      isSubmitting = false;
       submitButton.disabled = false;
       submitButton.textContent = 'Submit Quote Request';
     }
