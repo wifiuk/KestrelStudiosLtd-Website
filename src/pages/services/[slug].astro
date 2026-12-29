@@ -25,7 +25,26 @@ const heroTitleHtml = service.heroTitle.replace(
 
 const serviceUrl = `${defaultSiteUrl}/services/${service.slug}/`;
 const serviceImage = `${defaultSiteUrl}${service.heroImage ?? '/property_image1.webp'}`;
-const faqItems = [
+const isGuide = service.slug === 'interactive-aerial-visitor-guides';
+const quoteUrl = isGuide ? `/quote/?service=${service.slug}` : '/quote';
+const faqItems = isGuide ? [
+  {
+    question: 'Can we use both the widget and the standalone page?',
+    answer: 'Yes. Your web team uploads one file and can then embed it on your website and share the same link in emails or on signs. Replacing the file at that address updates both versions.',
+  },
+  {
+    question: 'Who hosts the guide?',
+    answer: 'You keep control of hosting and the web address. The guide contains its own images and styles, so it works independently of the Kestrel website. We supply the file, embed code and instructions. There are no scripts or tracking tags in the guide. We do not need your password or access to your website.',
+  },
+  {
+    question: 'Will it work with our website builder?',
+    answer: 'Your provider needs to support uploading a web page and, for the widget, embedding it in an iframe. If the builder restricts uploads, your provider can use a separate address under your control. If it restricts embeds, a simple link opens the standalone guide.',
+  },
+  {
+    question: 'How much does a guide cost?',
+    answer: 'We quote for each venue. Send us your location, the places you want to mark and how you plan to share the guide. We can agree any future changes or new photography separately.',
+  },
+] : [
   {
     question: `Who is ${service.title.toLowerCase()} for?`,
     answer: service.audience.map((item) => `${item.name}: ${item.detail}`).join(' '),
@@ -117,6 +136,34 @@ const serviceStructuredData = [
 >
 
   <!-- HERO -->
+  {isGuide ? (
+    <section class="px-4 pb-12 pt-8 sm:px-6 lg:px-12 lg:py-16">
+      <div class="mx-auto grid max-w-7xl items-center gap-5 lg:grid-cols-[2fr_3fr] lg:gap-x-12">
+        <div class="lg:self-end">
+          <p class="mb-3 font-barlow-condensed text-sm font-semibold uppercase tracking-[3px] text-orange-hover">Venue photography in Kent</p>
+          <h1 class="mb-5 font-bebas text-[clamp(2.5rem,5.4vw,4.6rem)] leading-[0.98] tracking-wide">
+            Interactive aerial <span class="block text-orange">visitor guides</span>
+          </h1>
+          <p class="max-w-lg text-[17px] leading-relaxed text-silver">{service.summary}</p>
+          <p class="mt-3 max-w-lg leading-relaxed text-silver">Embed it on your website, share a standalone link or use both. You keep control of the hosting.</p>
+        </div>
+        <div class="order-3 flex flex-wrap items-center gap-x-5 gap-y-4 lg:order-none lg:col-start-1 lg:row-start-2 lg:self-start">
+          <Button href={quoteUrl}>Request a quote</Button>
+          <a href="/guides/farm-open-day/" target="_blank" rel="noopener noreferrer"
+            class="font-semibold text-cream underline decoration-orange underline-offset-4 hover:text-orange-hover">
+            Open standalone guide <span aria-hidden="true">↗</span><span class="sr-only"> (new tab)</span>
+          </a>
+        </div>
+        <div class="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          <p class="mb-3 text-sm text-silver"><strong class="text-orange-hover">Try the widget</strong> · Tap a marker at our fictional farm open day.</p>
+          <div class="guide-frame">
+            <iframe src="/guides/farm-open-day/#embed" title="Interactive visitor guide for a fictional farm open day"
+              sandbox="" referrerpolicy="no-referrer"></iframe>
+          </div>
+        </div>
+      </div>
+    </section>
+  ) : (
   <section class="relative pt-28 pb-20 px-6 lg:px-12 overflow-hidden">
     <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_20%_50%,rgba(224,98,24,0.06)_0%,transparent_50%)]"></div>
     <div class="absolute bottom-0 left-0 right-0 h-28 bg-gradient-to-t from-bg to-transparent"></div>
@@ -128,7 +175,12 @@ const serviceStructuredData = [
         </div>
         <h1 class="font-bebas text-[clamp(2.8rem,5vw,4rem)] leading-[0.95] tracking-[2px] mb-5" set:html={heroTitleHtml} />
         <p class="text-[17px] font-light text-silver leading-relaxed mb-7 max-w-lg">{service.summary}</p>
-        <Button href="/quote">Request a Quote</Button>
+        <div class:list={{ 'flex flex-wrap gap-3': service.slug === 'tourism-destination-visuals' }}>
+          <Button href="/quote">Request a Quote</Button>
+          {service.slug === 'tourism-destination-visuals' && (
+            <Button href="/services/interactive-aerial-visitor-guides/" variant="secondary">Explore visitor guides</Button>
+          )}
+        </div>
       </div>
       <div class="flex-1 w-full">
         <div class="aspect-[4/3] rounded-lg overflow-hidden">
@@ -145,6 +197,8 @@ const serviceStructuredData = [
       </div>
     </div>
   </section>
+
+  )}
 
   <!-- WHAT WE CAN COVER -->
   <section class="bg-alt-bg py-24 px-6 lg:px-12">
@@ -235,8 +289,30 @@ const serviceStructuredData = [
 
   <!-- CTA -->
   <CTASection
-    title={`NEED ${service.title.toUpperCase().split(' ').slice(0, 3).join(' ')}?`}
-    description="Tell us about your project and we'll put together a quote. No obligation, fast response."
+    buttonHref={quoteUrl}
+    title={isGuide ? 'PLAN YOUR VISITOR GUIDE' : `NEED ${service.title.toUpperCase().split(' ').slice(0, 3).join(' ')}?`}
+    description={isGuide
+      ? 'Tell us where your venue is, what visitors need to find and whether you want a widget, a standalone page or both.'
+      : "Tell us about your project and we'll put together a quote. No obligation, fast response."}
   />
 
 </BaseLayout>
+
+<style>
+  .guide-frame {
+    container-type: inline-size;
+    max-width: 940px;
+  }
+  .guide-frame iframe {
+    display: block;
+    border: 0;
+    width: 100%;
+    height: calc(100cqw / 1.94 + 184px);
+  }
+  @container (max-width: 580px) {
+    .guide-frame iframe { height: calc(100cqw / 1.44 + 210px); }
+  }
+  @container (max-width: 455px) {
+    .guide-frame iframe { height: calc(100cqw / 1.03 + 248px); }
+  }
+</style>

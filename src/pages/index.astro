@@ -135,7 +135,7 @@ const homeStructuredData = [
         />
       </div>
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {services.map(service => (
+        {services.filter(service => service.slug !== 'interactive-aerial-visitor-guides').map(service => (
           <ServiceCard
             title={service.title}
             description={service.shortDescription}
@@ -144,6 +144,15 @@ const homeStructuredData = [
           />
         ))}
       </div>
+      <a href="/services/interactive-aerial-visitor-guides/" class="group mt-10 grid items-center overflow-hidden rounded-lg border border-border-light bg-surface transition-colors hover:border-orange focus-visible:outline-2 focus-visible:outline-orange sm:grid-cols-[34%_1fr]">
+        <img src="/rural_1.webp" alt="Farm buildings and a winding drive seen from above" width="1536" height="1024" loading="lazy" class="h-44 w-full object-cover sm:h-full sm:max-h-64" />
+        <div class="p-6 sm:p-8">
+          <p class="font-barlow-condensed font-semibold uppercase tracking-widest text-orange-hover">Interactive aerial visitor guides</p>
+          <h3 class="mt-2 font-bebas text-4xl leading-none tracking-wide">Show visitors where to go</h3>
+          <p class="mt-3 max-w-xl text-silver">Let guests tap an aerial photo to find the entrance, parking and facilities. Embed the guide on your website or share it as a standalone page.</p>
+          <p class="mt-4 font-semibold text-cream group-hover:text-orange-hover">Try the interactive example <span aria-hidden="true">→</span></p>
+        </div>
+      </a>
       <CommunitySupport />
       <div class="mt-10 rounded-lg border border-border-subtle bg-surface px-6 py-5 text-center">
         <p class="font-barlow-condensed text-[14px] font-semibold uppercase tracking-[2px] text-cream">

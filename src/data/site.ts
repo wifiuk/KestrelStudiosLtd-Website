@@ -35,5 +35,6 @@ export const businessProfile = {
     'Aerial mapping',
     '3D site models',
     'Stockpile volume estimates',
+    'Interactive aerial visitor guides',
   ],
 };

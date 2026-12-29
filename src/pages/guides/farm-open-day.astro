@@ -1,0 +1,557 @@
+---
+import { readFileSync } from 'node:fs';
+
+// Bundle the two local images so the finished page also works on its own.
+const photo = readFileSync('public/rural_1.webp').toString('base64');
+const logo = readFileSync('public/bird-icon-98x64.webp').toString('base64');
+const stops = [
+  {
+    key: 'entry',
+    label: 'Arrival',
+    title: 'Arriving at the farm',
+    detail:
+      'The gravel drive winds between the fields. Look for the stone farmhouse on your left as you reach the yard.',
+    path: 'M240 1024 Q289 957 374 902 T507 788',
+  },
+  {
+    key: 'desk',
+    label: 'Welcome',
+    title: 'Welcome desk',
+    detail:
+      'Pick up your open day programme at the farmhouse, beside the garden. The barns are just across the yard.',
+    path: 'M507 788 Q591 701 734 636 L709 623 635 576 584 532',
+  },
+  {
+    key: 'coffee',
+    label: 'Café',
+    title: 'The barn café',
+    detail:
+      'The smaller barn behind the farmhouse is serving tea, coffee and cake. Look for the doors facing the courtyard.',
+    path: 'M507 788 Q591 701 734 636 L837 596 Q889 552 824 525 L814 461',
+  },
+  {
+    key: 'shop',
+    label: 'Farm shop',
+    title: 'Farm shop',
+    detail: 'Find the produce stalls in the long barn on the right of the yard, beside the pale roof.',
+    path: 'M507 788 Q591 701 734 636 L837 596 Q865 576 861 544 L892 527 994 557 1061 573 1121 522',
+  },
+];
+---
+
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Farm open day | Sample aerial visitor guide | Kestrel Studios</title>
+    <meta
+      name="description"
+      content="Try a fictional farm open day guide from Kestrel Studios. Select a place on the aerial photograph to explore the venue."
+    />
+    <link rel="icon" href={'data:image/webp;base64,' + logo} />
+    <style is:inline>
+      #ks-visit {
+        container-type: inline-size;
+        color-scheme: light dark;
+        --paper: light-dark(#fffefa, #14201e);
+        --ink: light-dark(#172d29, #f5f7ef);
+        --sub: light-dark(#495a54, #c2d0ca);
+        --line: light-dark(#dae0da, #364946);
+        --orange: light-dark(#ffac56, #ffc37b);
+        --mark: light-dark(#9d4209, #ffc17e);
+        --pin: light-dark(#fffefa, #faf9f3);
+        --pine: light-dark(#122c28, #0e2423);
+        --halo: light-dark(#13261e70, #0b221c80);
+        font:
+          400 14px/1.45 system-ui,
+          sans-serif;
+        margin: auto;
+        position: relative;
+        width: min(100%, 940px);
+        background: var(--paper);
+        color: var(--ink);
+        overflow: hidden;
+        border-radius: 17px;
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      #ks-visit * {
+        box-sizing: border-box;
+      }
+      #ks-visit .scene,
+      #ks-visit .overlay {
+        width: 100%;
+        position: relative;
+        overflow: hidden;
+        aspect-ratio: 1.94;
+        isolation: isolate;
+      }
+      #ks-visit .ground {
+        width: 100%;
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        aspect-ratio: 3/2;
+      }
+      #ks-visit .photo,
+      #ks-visit .paths {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #ks-visit .shade {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          linear-gradient(154deg, rgba(8, 24, 22, 0.81), rgba(8, 24, 22, 0.24) 30%, transparent 53%),
+          linear-gradient(0deg, rgba(9, 25, 22, 0.16), transparent 25%);
+      }
+      #ks-visit .mast {
+        position: absolute;
+        top: clamp(14px, 3.5cqw, 25px);
+        left: clamp(15px, 3.7cqw, 28px);
+        color: var(--pin);
+        pointer-events: none;
+      }
+      #ks-visit .kicker {
+        font-weight: 650;
+        text-transform: uppercase;
+        letter-spacing: 0.16em;
+        font-size: 10px;
+        line-height: 1.4;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #ks-visit .kicker:before {
+        content: '';
+        display: block;
+        width: 19px;
+        height: 2px;
+        background: var(--orange);
+      }
+      #ks-visit h1 {
+        font:
+          400 clamp(27px, 5.25cqw, 42px)/1.04 Georgia,
+          serif;
+        letter-spacing: -0.025em;
+        margin: 5px 0 0;
+        color: inherit;
+      }
+      #ks-visit .paths {
+        pointer-events: none;
+        filter: drop-shadow(0 1px 2px var(--halo));
+      }
+      #ks-visit .paths path {
+        stroke: var(--pin);
+        stroke-width: 2.5;
+        stroke-dasharray: 3.8 5.5;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        vector-effect: non-scaling-stroke;
+        opacity: 0;
+      }
+      #ks-visit .stop:has(:checked) .paths path {
+        opacity: 1;
+      }
+
+      #ks-visit .pin {
+        pointer-events: auto;
+        position: absolute;
+        left: var(--x);
+        top: var(--y);
+        z-index: 1;
+        min-height: 44px;
+        display: grid;
+        place-items: center;
+        transform: translate(-50%, calc(-100% - var(--stem) + 6px));
+        white-space: nowrap;
+      }
+      #ks-visit .pin:after {
+        content: '';
+        position: absolute;
+        width: 2px;
+        height: var(--stem);
+        top: calc(100% - 6px);
+        left: calc(50% - 1px);
+        background: var(--pin);
+        box-shadow: 0 1px 5px var(--halo);
+        pointer-events: none;
+      }
+      #ks-visit .pin:before {
+        content: '';
+        position: absolute;
+        top: calc(100% + var(--stem) - 12px);
+        left: calc(50% - 6px);
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--pin);
+        box-shadow: 0 0 0 4px var(--halo);
+        pointer-events: none;
+        z-index: 1;
+      }
+      #ks-visit .tag {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        color: var(--pine);
+        background: var(--pin);
+        font-size: clamp(11px, 1.9cqw, 13px);
+        font-weight: 650;
+        letter-spacing: -0.01em;
+        line-height: 1;
+        min-height: 32px;
+        border-radius: 24px;
+        text-align: center;
+        padding: 5px 12px 5px 6px;
+        box-shadow: 0 3px 14px var(--halo);
+      }
+      #ks-visit .tag i {
+        font:
+          650 11px/20px system-ui,
+          sans-serif;
+        width: 20px;
+        background: var(--pine);
+        color: var(--pin);
+        border-radius: 50%;
+      }
+      #ks-visit .pin:has(:checked) .tag,
+      #ks-visit .pin:has(:checked):before,
+      #ks-visit .pin:has(:checked):after {
+        background: var(--orange);
+      }
+      #ks-visit .pin:has(:checked) .tag {
+        box-shadow:
+          0 0 0 2px var(--pine),
+          0 4px 16px var(--halo);
+      }
+      #ks-visit .pin:has(:checked):before {
+        box-shadow:
+          0 0 0 5px var(--halo),
+          0 0 0 7px var(--orange);
+      }
+      #ks-visit .pin:hover .tag {
+        box-shadow:
+          0 0 0 2px var(--pine),
+          0 3px 12px var(--halo);
+      }
+      #ks-visit .pin.entry {
+        --x: 33%;
+        --y: 77%;
+        --stem: clamp(16px, 3cqw, 27px);
+      }
+      #ks-visit .pin.desk {
+        --x: 38%;
+        --y: 52%;
+        --stem: clamp(16px, 3.5cqw, 28px);
+      }
+      #ks-visit .pin.coffee {
+        --x: 53%;
+        --y: 45%;
+        --stem: clamp(50px, 8cqw, 66px);
+      }
+      #ks-visit .pin.shop {
+        --x: 73%;
+        --y: 51%;
+        --stem: clamp(20px, 4.8cqw, 40px);
+      }
+      #ks-visit .info {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 10px;
+        padding: clamp(13px, 3cqw, 21px) clamp(16px, 3.7cqw, 28px);
+      }
+      #ks-visit h2 {
+        margin: 0;
+        color: var(--ink);
+        font:
+          500 clamp(20px, 3.3cqw, 25px)/1.15 Georgia,
+          serif;
+        letter-spacing: -0.02em;
+      }
+      #ks-visit .description {
+        font-size: 14px;
+        color: var(--sub);
+        line-height: 1.45;
+        max-width: 67ch;
+        margin: 6px 0 0;
+      }
+      #ks-visit .browse {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      #ks-visit .go {
+        display: grid;
+        place-items: center;
+        min-height: 44px;
+        width: 44px;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        background: var(--paper);
+      }
+      #ks-visit .go:hover {
+        background: var(--ink);
+        color: var(--paper);
+      }
+      #ks-visit .go svg {
+        width: 20px;
+        height: 20px;
+        stroke-width: 1.8;
+        stroke: currentColor;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      #ks-visit .signature {
+        border-top: 1px solid var(--line);
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        justify-content: space-between;
+        margin: 0 clamp(16px, 3.7cqw, 28px);
+        padding: 10px 0 12px;
+        font-size: 12px;
+        color: var(--sub);
+        flex-wrap: wrap;
+      }
+      #ks-visit .signature b {
+        color: var(--ink);
+        font-weight: 650;
+      }
+
+      @container (max-width:580px) {
+        #ks-visit .scene,
+        #ks-visit .overlay {
+          aspect-ratio: 1.44;
+        }
+        #ks-visit .ground {
+          width: 114%;
+        }
+        #ks-visit .pin.coffee {
+          --stem: 45px;
+        }
+        #ks-visit .pin.desk {
+          --stem: 14px;
+        }
+        #ks-visit .pin.shop {
+          --stem: 18px;
+        }
+        #ks-visit .pin.entry {
+          --stem: 12px;
+        }
+        #ks-visit .tag {
+          padding-right: 9px;
+          gap: 4px;
+        }
+        #ks-visit .info {
+          grid-template-columns: 1fr auto;
+          gap: 0 8px;
+          align-items: center;
+        }
+        #ks-visit .words {
+          display: contents;
+        }
+        #ks-visit .description {
+          grid-column: 1/-1;
+          grid-row: 2;
+        }
+        #ks-visit .browse {
+          grid-column: 2;
+          grid-row: 1;
+        }
+      }
+      @container (max-width:455px) {
+        #ks-visit .scene,
+        #ks-visit .overlay {
+          aspect-ratio: 1.03;
+        }
+        #ks-visit .ground {
+          width: 132%;
+          top: 55%;
+        }
+        #ks-visit .scene:before {
+          content: '';
+          position: absolute;
+          inset: 0;
+          background: var(--pine);
+        }
+        #ks-visit .shade {
+          background: linear-gradient(180deg, var(--pine) 10%, transparent 40%);
+        }
+        #ks-visit .pin.coffee {
+          --stem: clamp(39px, 50cqw - 105px, 50px);
+        }
+        #ks-visit .pin.desk {
+          --stem: 15px;
+        }
+        #ks-visit .pin.entry {
+          --stem: 12px;
+        }
+        #ks-visit .pin.shop {
+          --stem: 16px;
+        }
+        #ks-visit .kicker {
+          font-size: 9px;
+        }
+        #ks-visit .tag {
+          font-size: 11px;
+        }
+        #ks-visit .signature {
+          font-size: 11px;
+        }
+      }
+
+      html {
+        color-scheme: light dark;
+        background: light-dark(#f0f2ec, #0c1716);
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: flex;
+        padding: clamp(8px, 2.6vw, 32px);
+        box-sizing: border-box;
+      }
+      #ks-visit {
+        box-shadow: 0 8px 40px #081f1214;
+      }
+      #ks-visit .overlay {
+        position: absolute;
+        inset: 0 0 auto;
+        pointer-events: none;
+      }
+      #ks-visit .stop:not(:has(:checked)) .info {
+        display: none;
+      }
+      #ks-visit label {
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      #ks-visit .pin input,
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      #ks-visit .pin:has(:focus-visible) .tag {
+        outline: 3px solid var(--pin);
+        outline-offset: 4px;
+      }
+      #ks-visit .credit {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+      #ks-visit .credit img {
+        margin-right: 6px;
+      }
+      #ks-visit .sample {
+        color: var(--mark);
+        font-weight: 550;
+      }
+      html:has(body:target) {
+        color-scheme: normal;
+        background: transparent;
+      }
+      body:target {
+        min-height: 0;
+        padding: 0;
+      }
+      @media print {
+        body {
+          padding: 0;
+          display: block;
+        }
+        .scene,
+        .tag {
+          print-color-adjust: exact;
+        }
+        #ks-visit .browse {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body id="embed">
+    <main id="ks-visit">
+      <div class="scene">
+        <div class="ground">
+          <img
+            class="photo"
+            width="1536"
+            height="1024"
+            alt="A gravel drive curves past a stone farmhouse towards two barns on opposite sides of a yard."
+            src={'data:image/webp;base64,' + photo}
+          />
+        </div>
+        <div class="shade"></div>
+        <div class="mast">
+          <div class="kicker">Sample visitor guide</div>
+          <h1>Farm open day</h1>
+        </div>
+      </div>
+      <div role="radiogroup" aria-label="Places on the farm" class="places">
+        {stops.map((stop, i) => (
+          <div class="stop">
+            <div class="overlay">
+              <div class="ground">
+                <svg class="paths" viewBox="0 0 1536 1024" aria-hidden="true">
+                  <path d={stop.path} />
+                </svg>
+                <label class:list={['pin', stop.key]}>
+                  <input
+                    type="radio"
+                    id={stop.key}
+                    name="place"
+                    aria-label={`${i + 1} ${stop.label}`}
+                    checked={i === 0}
+                    aria-describedby={stop.key + '-directions'}
+                  />
+                  <span class="tag">
+                    <i>{i + 1}</i>
+                    {stop.label}
+                  </span>
+                </label>
+              </div>
+            </div>
+            <section class="info" id={stop.key + '-detail'}>
+              <div class="words">
+                <h2>{stop.title}</h2>
+                <p class="description" id={stop.key + '-directions'}>{stop.detail}</p>
+              </div>
+              <nav class="browse" aria-label="Explore the guide">
+                {[-1, 1].map((step) => (
+                  <label class="go" for={stops[(i + step + stops.length) % stops.length].key}>
+                    <span class="sr-only">{step === 1 ? 'Next stop' : 'Previous stop'}</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d={step === 1 ? 'M4 12H20m-7-7 7 7-7 7' : 'M20 12H4m7-7-7 7 7 7'} />
+                    </svg>
+                  </label>
+                ))}
+              </nav>
+            </section>
+          </div>
+        ))}
+      </div>
+      <footer class="signature">
+        <span class="credit">
+          <img src={'data:image/webp;base64,' + logo} width="42" height="28" alt="" /> Aerial guide by{' '}
+          <b>Kestrel Studios</b>
+        </span>
+        <span class="sample">Fictional event · Sample directions</span>
+      </footer>
+    </main>
+  </body>
+</html>
