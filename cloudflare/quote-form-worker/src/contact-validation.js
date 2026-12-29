@@ -12,6 +12,7 @@ export const QUOTE_SERVICES = Object.freeze([
   'Tourism and Destination Visuals',
   '3D Site Models and Measurements',
   'Stockpile Volume Estimates',
+  'Interactive Aerial Visitor Guides',
   'Community support / charity enquiry',
   'Not sure — need advice',
 ]);
